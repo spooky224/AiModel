@@ -1,0 +1,10 @@
+streamlit
+pandas
+PyPDF2
+langchain
+langchain-google-genai
+langchain-community
+python-dotenv
+google-generativeai
+faiss-cpu
+nest_asyncio
