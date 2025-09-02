@@ -1,0 +1,49 @@
+:root {
+  /* Brand / Primary scale */
+  --primary-dark: #03045e;   /* Federal Blue – sidebar, headers */
+  --primary: #023e8a;        /* Marian Blue – primary accents, buttons */
+  --primary-light: #0077b6;  /* Honolulu Blue – hover states, highlights */
+
+  /* Accent / Action scale */
+  --accent: #00b4d8;         /* Pacific Cyan – CTA buttons, active icons */
+  --accent-light: #48cae4;   /* Vivid Sky Blue – hover accent, chips */
+  --accent-soft: #90e0ef;    /* Non-Photo Blue – secondary highlights */
+
+  /* Background scale */
+  --bg: #48cae4;             /* Soft gray background */
+  --panel: #ffffff;          /* Panels / chat cards */
+  --panel-soft: #ade8f4;     /* Secondary background zones */
+  --panel-alt: #caf0f8;      /* Very light cyan for subtle sections */
+
+  /* Text */
+  --text-dark: #111827;      /* Main text */
+  --text-muted: #6b7280;     /* Secondary text */
+  --text-light: #ffffff;     /* Text on dark backgrounds */
+
+  /* Shadows */
+  --shadow: rgba(0, 0, 0, 0.08);
+}
+
+/* Base layout */
+body, html, #root {
+  height: 100%;
+  margin: 0;
+  font-family: 'Inter', sans-serif;
+  background: var(--bg) !important;
+  color: var(--text-dark);
+}
+
+/* App container */
+.app-container {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+  background-color: var(--bg) !important;
+}
+
+
+/* Responsive */
+@media (max-width: 900px) {
+  .sidebar.open { width: 220px; }
+  .chat-main { padding: 18px; }
+}

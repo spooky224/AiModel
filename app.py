@@ -1,84 +1,23 @@
 import streamlit as st
 import os
 import time
-import re
 import shutil
-import tempfile
-import numpy as np
-from PyPDF2 import PdfReader
-from langchain.text_splitter import RecursiveCharacterTextSplitter
-from langchain_google_genai import GoogleGenerativeAIEmbeddings, ChatGoogleGenerativeAI
-from langchain_community.vectorstores import FAISS
-from langchain.prompts import PromptTemplate
-from langchain.chains.question_answering import load_qa_chain
-from dotenv import load_dotenv
-import google.generativeai as genai
 import nest_asyncio
 import speech_recognition as sr
+
+# import the clean core functions
+from backend.core import (
+    extract_order_blocks,
+    chunk_orders,
+    save_vector_store,
+    query_orders,
+    reset_vector_store,
+    vector_store_exists,
+)
 
 # Allow async in Streamlit
 nest_asyncio.apply()
 
-# Load API key
-load_dotenv()
-genai.configure(api_key=os.getenv("GOOGLE_API_KEY"))
-
-# =======================
-# PDF PROCESSING FUNCTIONS
-# =======================
-def extract_order_blocks(pdf_docs):
-    all_blocks = []
-    for pdf in pdf_docs:
-        pdf_reader = PdfReader(pdf)
-        text = "\n".join(page.extract_text() for page in pdf_reader.pages if page.extract_text())
-        order_blocks = re.split(r"(Order\s*ID\s*:\s*\d+)", text, flags=re.IGNORECASE)
-        if len(order_blocks) > 1:
-            combined = [order_blocks[i] + order_blocks[i+1] for i in range(1, len(order_blocks), 2)]
-            all_blocks.extend(combined)
-        else:
-            all_blocks.append(text)
-    return all_blocks
-
-def chunk_orders(order_blocks):
-    splitter = RecursiveCharacterTextSplitter(chunk_size=3000, chunk_overlap=200)
-    chunks = []
-    for block in order_blocks:
-        chunks.extend(splitter.split_text(block))
-    return chunks
-
-def save_vector_store(chunks):
-    embeddings = GoogleGenerativeAIEmbeddings(model="models/embedding-001")
-    vector_store = FAISS.from_texts(chunks, embedding=embeddings)
-    vector_store.save_local("vector_store_orders")
-
-# =======================
-# AI CHAIN FUNCTIONS
-# =======================
-def get_conversational_chain():
-    prompt_template = """
-    You are an expert assistant for analyzing order and product reports.
-    Answer using ONLY the provided context.
-    If the answer is not in the context, reply:
-    "I am sorry, the answer is not available in this context."
-    Make the answer user-friendly and well-structured.
-
-    Context:
-    {context}
-
-    Question:
-    {question}
-    """
-    model = ChatGoogleGenerativeAI(model="gemini-2.0-flash")
-    prompt = PromptTemplate(template=prompt_template, input_variables=["context", "question"])
-    return load_qa_chain(llm=model, chain_type="stuff", prompt=prompt)
-
-def query_orders(user_question):
-    embeddings = GoogleGenerativeAIEmbeddings(model="models/embedding-001")
-    db = FAISS.load_local("vector_store_orders", embeddings, allow_dangerous_deserialization=True)
-    docs = db.similarity_search(user_question, k=5)
-    chain = get_conversational_chain()
-    response = chain({"input_documents": docs, "question": user_question}, return_only_outputs=True)
-    return response["output_text"]
 
 # =======================
 # MAIN FUNCTION
@@ -121,9 +60,9 @@ def main():
                 st.error("Please upload at least one PDF.")
 
         if st.button("🗑️ Reset / Erase Database", use_container_width=True):
-            if os.path.exists("vector_store_orders"):
+            if vector_store_exists():
                 try:
-                    shutil.rmtree("vector_store_orders")
+                    reset_vector_store()
                     st.success("✅ Database erased successfully!")
                     st.session_state.conversation = []
                 except Exception as e:
@@ -145,31 +84,22 @@ def main():
     if "conversation" not in st.session_state:
         st.session_state.conversation = []
 
-    st.subheader("💬 Chat with JEANZ AI")
+    st.markdown(
+        """
+        <h3 style='text-align: center;'>💬 Chat with JEANZ AI</h3>
+        """,
+        unsafe_allow_html=True
+    )
 
     # Chat display
     chat_container = st.container()
     with chat_container:
         for msg in st.session_state.conversation:
-            role_class = "user-msg" if msg["role"]=="user" else "ai-msg"
+            role_class = "user-msg" if msg["role"] == "user" else "ai-msg"
             st.markdown(f"<div class='{role_class} chat-bubble'>{msg['content']}</div>", unsafe_allow_html=True)
 
-    
-    # # ---------- VOICE INPUT ----------
-    # if st.button(" 🎤 Speak your question"):
-    #     recognizer = sr.Recognizer()
-    #     with sr.Microphone() as source:
-    #         st.info("Recording... Speak now!")
-    #         audio = recognizer.listen(source, phrase_time_limit=5)
-    #     try:
-    #         text = recognizer.recognize_google(audio)
-    #         st.session_state.chat_input_value = text
-    #         st.success(f"🎤 Transcribed: {text}")
-    #     except Exception as e:
-    #         st.error(f"Could not transcribe audio: {e}")
-            
     # ---------- INPUT FIELD ----------
-    cols = st.columns([5,1,1,1])
+    cols = st.columns([5, 1, 1, 1])
     if "chat_input_value" not in st.session_state:
         st.session_state.chat_input_value = ""
 
@@ -180,7 +110,6 @@ def main():
         label_visibility="collapsed",
         placeholder="Ask about orders, products, or customers..."
     )
-
 
     # ---------- DYNAMIC SUGGESTIONS ----------
     dynamic_suggestions = [
@@ -203,16 +132,17 @@ def main():
     clear_pressed = cols[3].button("❌", use_container_width=True)
 
     if voice_pressed:
-            recognizer = sr.Recognizer()
-            with sr.Microphone() as source:
-                st.info("Recording... Speak now!")
-                audio = recognizer.listen(source, phrase_time_limit=5)
-            try:
-                text = recognizer.recognize_google(audio)
-                st.session_state.chat_input_value = text
-                st.success(f"🎤 Transcribed: {text}")
-            except Exception as e:
-                st.error(f"Could not transcribe audio: {e}")
+        recognizer = sr.Recognizer()
+        with sr.Microphone() as source:
+            st.info("Recording... Speak now!")
+            audio = recognizer.listen(source, phrase_time_limit=5)
+        try:
+            text = recognizer.recognize_google(audio)
+            st.session_state.chat_input_value = text
+            st.success(f"🎤 Transcribed: {text}")
+        except Exception as e:
+            st.error(f"Could not transcribe audio: {e}")
+
     if clear_pressed:
         st.session_state.chat_input_value = ""
 
@@ -221,12 +151,13 @@ def main():
         st.session_state.conversation.append({"role": "ai", "content": "🤔 Thinking..."})
         st.session_state.chat_input_value = ""
 
-        if os.path.exists("vector_store_orders"):
+        if vector_store_exists():
             answer = query_orders(user_question)
             st.session_state.conversation[-1]["content"] = answer
             st.rerun()
         else:
             st.error("Please upload and process a document first.")
+
 
 # ENTRY POINT
 if __name__ == "__main__":
