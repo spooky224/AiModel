@@ -1,6 +1,6 @@
 from fastapi import FastAPI, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
-from .core import (
+from core import (
     extract_order_blocks,
     chunk_orders,
     save_vector_store,

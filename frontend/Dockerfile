@@ -1,0 +1,16 @@
+# Use Node.js Alpine image
+FROM node:20-alpine
+
+WORKDIR /app
+
+# Copy package.json and package-lock.json
+COPY package*.json ./
+
+# Install dependencies
+RUN npm install
+
+# Expose React dev server port
+EXPOSE 3000
+
+# Start React dev server for hot reload
+CMD ["npm", "start"]

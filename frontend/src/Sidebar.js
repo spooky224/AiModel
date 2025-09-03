@@ -1,8 +1,13 @@
 // src/Sidebar.js
-import React, { useState } from "react";
-import { processPDF, resetDatabase } from "./api";
-
-
+import React, { useState, useEffect } from "react";
+import { 
+  processPDF, 
+  resetDatabase,
+  fetchChats, 
+  createChat, 
+  updateChat, 
+  deleteChat 
+} from "./api";
 
 function Sidebar({ pdfFile, setPdfFile, conversation, setConversation, userInput, setUserInput }) {
   const [processing, setProcessing] = useState(false);
@@ -11,72 +16,106 @@ function Sidebar({ pdfFile, setPdfFile, conversation, setConversation, userInput
   const [editingChatId, setEditingChatId] = useState(null);
   const [tempChatName, setTempChatName] = useState("");
 
-  // Chat history state
   const [history, setHistory] = useState([]);
-  const [selectedChatId, setSelectedChatId] = useState(null); // tracks which chat is selected
+  const [selectedChatId, setSelectedChatId] = useState(null);
 
-  // End current conversation
+  // Load chats from MongoDB
+  useEffect(() => {
+    const loadChats = async () => {
+      try {
+        const chatsFromDB = await fetchChats();
+        setHistory(chatsFromDB);
+      } catch (err) {
+        console.error("Error fetching chats:", err);
+      }
+    };
+    loadChats();
+  }, []);
+
+  // End conversation
   const handleEndConversation = () => {
     setConversation([]);
     setSelectedChatId(null);
   };
 
-  // Start a new chat
+  // Start new chat
   const handleNewChat = () => {
     setConversation([]);
     setSelectedChatId(null);
   };
 
-  // Save the current chat
-  const handleSaveChat = () => {
+  // Save current chat (create or update in DB)
+  const handleSaveChat = async () => {
     if (conversation.length === 0) return;
 
-    if (selectedChatId) {
-      // Update existing chat
-      setHistory(history.map(chat =>
-        chat.id === selectedChatId ? { ...chat, messages: [...conversation] } : chat
-      ));
-    } else {
-      // Create new chat
-      const newChat = {
-        id: Date.now(),
-        name: `Conversation ${history.length + 1}`,
-        messages: [...conversation],
-      };
-      setHistory([newChat, ...history]);
-      setSelectedChatId(newChat.id);
+    try {
+      if (selectedChatId) {
+        // Update existing chat
+        const chatToUpdate = history.find(c => c._id === selectedChatId);
+        const updatedChat = await updateChat(selectedChatId, chatToUpdate.name, conversation);
+        setHistory(history.map(c => (c._id === selectedChatId ? updatedChat : c)));
+      } else {
+        // Create new chat
+        const newChatName = `Conversation ${history.length + 1}`;
+        const newChat = await createChat(newChatName, conversation);
+        setHistory([newChat, ...history]);
+        setSelectedChatId(newChat._id);
+      }
+      setProcessedMsg("💾 Chat saved successfully!");
+      setTimeout(() => setProcessedMsg(""), 3000);
+    } catch (err) {
+      console.error("Error saving chat:", err);
+      setProcessedMsg("❌ Error saving chat.");
+      setTimeout(() => setProcessedMsg(""), 3000);
     }
   };
 
-  // Load a chat from history
+  // Load chat from history
   const loadChat = (chat) => {
     setConversation(chat.messages);
-    setSelectedChatId(chat.id);
+    setSelectedChatId(chat._id);
   };
 
-  const handleProcess = async () => {
-    if (!pdfFile) {
-      alert("Please upload a PDF first.");
-      return;
+  // Delete chat
+  const handleDeleteChat = async (chatId) => {
+    try {
+      await deleteChat(chatId);
+      setHistory(prev => prev.filter(c => c._id !== chatId));
+      if (selectedChatId === chatId) {
+        setConversation([]);
+        setSelectedChatId(null);
+      }
+      setProcessedMsg("🗑️ Chat deleted successfully!");
+      setTimeout(() => setProcessedMsg(""), 3000);
+    } catch (err) {
+      console.error("Error deleting chat:", err);
+      setProcessedMsg("❌ Error deleting chat.");
+      setTimeout(() => setProcessedMsg(""), 3000);
     }
+  };
+
+  // Start PDF processing
+  const handleProcess = async () => {
+    if (!pdfFile) return alert("Please upload a PDF first.");
     setProcessing(true);
     const res = await processPDF(pdfFile);
     setProcessing(false);
 
-    if (res.status === "success") {
-      setProcessedMsg(`✅ Processed ${res.orders} pdf successfully!`);
-    } else {
-      setProcessedMsg(`❌ Error: ${res.message}`);
-    }
-
-    // Auto-hide notification after 4s
+    setProcessedMsg(
+      res.status === "success"
+        ? `✅ Processed ${res.orders} PDF successfully!`
+        : `❌ Error: ${res.message}`
+    );
     setTimeout(() => setProcessedMsg(""), 4000);
   };
 
+  // Reset DB
   const handleReset = async () => {
     const res = await resetDatabase();
     if (res.status === "success") {
       setConversation([]);
+      setHistory([]);
+      setSelectedChatId(null);
       setProcessedMsg("🗑️ Database erased successfully!");
       setTimeout(() => setProcessedMsg(""), 4000);
     } else {
@@ -85,25 +124,25 @@ function Sidebar({ pdfFile, setPdfFile, conversation, setConversation, userInput
     }
   };
 
+  // Start editing chat name
   const startEditing = (chat) => {
-    setEditingChatId(chat.id);
+    setEditingChatId(chat._id);
     setTempChatName(chat.name);
   };
-  
-  const finishEditing = (chatId) => {
-    setHistory((prev) =>
-      prev.map((c) => (c.id === chatId ? { ...c, name: tempChatName || c.name } : c))
-    );
+
+  // Finish editing chat name
+  const finishEditing = async (chatId) => {
+    const updatedName = tempChatName.trim();
+    if (!updatedName) return setEditingChatId(null);
+
+    try {
+      const updatedChat = await updateChat(chatId, updatedName, history.find(c => c._id === chatId).messages);
+      setHistory(prev => prev.map(c => (c._id === chatId ? updatedChat : c)));
+    } catch (err) {
+      console.error("Error updating chat name:", err);
+    }
     setEditingChatId(null);
     setTempChatName("");
-  };
-  
-  const handleDeleteChat = (chatId) => {
-    setHistory((prev) => prev.filter((c) => c.id !== chatId));
-    if (selectedChatId === chatId) {
-      setSelectedChatId(null);
-      setConversation([]);
-    }
   };
   
   // Sidebar container styles
@@ -302,141 +341,39 @@ function Sidebar({ pdfFile, setPdfFile, conversation, setConversation, userInput
           </>
         )}
 
-        {/* Chat History Section */}
+        {/* Chat History */}
         {!collapsed && (
           <>
             <hr style={hrStyle} />
-
-            {/* Header with action icons */}
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
-              <h2 style={{ ...headerStyle, marginBottom: 10, fontSize: "21px" }}>💬 Chat History</h2>
-
-              <div style={{ display: "flex", gap: "15px" }}>
-                {/* New Chat Icon */}
-                <button
-                  onClick={handleNewChat}
-                  title="New Chat"
-                  style={{
-                    width: "36px",
-                    height: "36px",
-                    borderRadius: "50%",
-                    border: "none",
-                    background: "#caf0f8",
-                    color: "#ffffff",
-                    cursor: "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    transition: "all 0.25s ease",
-                    marginTop:"28px",
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = "#48cae4")}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = "#caf0f8")}
-                >
-                  ➕
-                </button>
-
-                {/* Save Chat Icon */}
-                <button
-                  onClick={handleSaveChat}
-                  title="Save Chat"
-                  style={{
-                    width: "36px",
-                    height: "36px",
-                    borderRadius: "50%",
-                    border: "none",
-                    background: "#caf0f8",
-                    color: "#ffffff",
-                    cursor: "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    transition: "all 0.25s ease",
-                    marginTop:"28px",
-
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = "#48cae4")}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = "#caf0f8")}
-                >
-                  💾
-                </button>
+              <h2 style={{ ...headerStyle, fontSize: "21px" }}>💬 Chat History</h2>
+              <div style={{ display: "flex", gap: "10px" }}>
+                <button onClick={handleNewChat}>➕</button>
+                <button onClick={handleSaveChat}>💾</button>
               </div>
             </div>
 
-            {/* List of saved chats */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-              {history.map((chat) => (
-                <div key={chat.id} style={{ marginBottom: "6px", position: "relative" }}>
-                  {editingChatId === chat.id ? (
-                    // Editable input
-                    <input
-                      type="text"
-                      value={tempChatName}
-                      onChange={(e) => setTempChatName(e.target.value)}
-                      onBlur={() => finishEditing(chat.id)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") finishEditing(chat.id);
-                      }}
-                      autoFocus
-                      style={{
-                        width: "90%",
-                        padding: "8px 12px",
-                        borderRadius: "6px",
-                        fontSize: "14px",
-                        border: "1px solid #90e0ef",
-                      }}
-                    />
-                  ) : (
-                    <>
-                      {/* Regular button */}
-                      <button
-                        onClick={() => loadChat(chat)}
-                        onDoubleClick={() => startEditing(chat)}
-                        style={{
-                          display: "block",
-                          width: "100%",
-                          padding: "8px 12px",
-                          borderRadius: "6px",
-                          fontSize: "14px",
-                          border: "1px solid #90e0ef",
-                          background: "#0077b6",
-                          color: "#ffffff",
-                          cursor: "pointer",
-                          textAlign: "left",
-                          transition: "all 0.25s ease",
-                        }}
-                        onMouseEnter={(e) => (e.currentTarget.style.background = "#48cae4")}
-                        onMouseLeave={(e) =>
-                          (e.currentTarget.style.background = "#0077b6")
-                        }
-                      >
-                        {chat.name}
-                      </button>
-
-                      {/* Delete icon */}
-                      <span
-                        onClick={() => handleDeleteChat(chat.id)}
-                        style={{
-                          position: "absolute",
-                          top: "5px",
-                          right: "6px",
-                          fontSize: "20px",
-                          color: "#ff4d4f",
-                          cursor: "pointer",
-                          transition: "color 0.2s ease",
-                        }}
-                        onMouseEnter={(e) => (e.currentTarget.style.color = "#ff1a1a")}
-                        onMouseLeave={(e) => (e.currentTarget.style.color = "#ff4d4f")}
-                        title="Delete conversation"
-                      >
-                        ✖
-                      </span>
-                    </>
-                  )}
-                </div>
-              ))}
-            </div>
-
+            {history.map(chat => (
+              <div key={chat._id} style={{ position: "relative", marginBottom: "6px" }}>
+                {editingChatId === chat._id ? (
+                  <input
+                    type="text"
+                    value={tempChatName}
+                    onChange={e => setTempChatName(e.target.value)}
+                    onBlur={() => finishEditing(chat._id)}
+                    onKeyDown={e => e.key === "Enter" && finishEditing(chat._id)}
+                    autoFocus
+                  />
+                ) : (
+                  <>
+                    <button onClick={() => loadChat(chat)} onDoubleClick={() => startEditing(chat)}>
+                      {chat.name}
+                    </button>
+                    <span onClick={() => handleDeleteChat(chat._id)}>✖</span>
+                  </>
+                )}
+              </div>
+            ))}
           </>
         )}
 

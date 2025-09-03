@@ -1,0 +1,46 @@
+services:
+  mongo:
+    image: mongo:7.0
+    container_name: mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+
+  server:
+    build: ./backend/server
+    container_name: my-server
+    ports:
+      - "5001:5001"
+    environment:
+      - MONGO_URI=mongodb://mongo:27017/chatbot
+    depends_on:
+      - mongo
+
+  fastapi-backend:
+    build: ./backend
+    container_name: fastapi-backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - /Users/spooky/keys:/app/keys      # Mount host keys
+    environment:
+      - GOOGLE_APPLICATION_CREDENTIALS=/app/keys/gen-lang-client-0966013837-aef7d1d6d1fa.json
+    depends_on:
+      - mongo
+
+  frontend:
+    build: ./frontend
+    container_name: chatbot-frontend
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app                # Mount local frontend code for hot reload
+      - /app/node_modules              # Keep node_modules inside container
+    command: npm start                 # Launch React dev server
+    depends_on:
+      - server
+      - fastapi-backend
+
+volumes:
+  mongo-data:
